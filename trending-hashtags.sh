@@ -45,6 +45,8 @@ useragent="Trending Hashtags Fetcher (https://${mysite})"
 languages=("en-US" "es-ES" "ja-JP")
 #Manual overrides for some external services, such as bridges, generally blocked by some servers.
 overrides=(_OVERRIDES_)
+#Manual overrides for other external services that are documented to detect this script as a burst scraper.
+block_overrides=("infosec.exchange" "fedia.io")
 #Holos service URL
 holos_url="https://discover.holos.social/feeds/trending"
 holos_limit="100"
@@ -81,6 +83,9 @@ fetch_blocks() {
 		for override in "${overrides[@]}"; do
 			grep -v -F -e "${override}" -- "${block_file}" >"${block_file}.tmp" && mv "${block_file}.tmp" "${block_file}"
 		done
+		for block_override in "${block_overrides[@]}"; do
+			echo "${block_override}" >"${block_file}"
+		done
 	fi
 	#Print amount of blocked URLs
 	count_file="${block_file}"
@@ -105,6 +110,7 @@ fetch_hashtags() {
 		searchsite=$(echo "${searchlines}" | jq -r '.[0]')
 		searchsw=$(echo "${searchlines}" | jq -r '.[1]')
 		#did_add_hashtag=0
+		#TODO: Replace this code with the RSS API, which is generally less prone to being blocked.
 		#If this software uses the Mastodon API:
 		if [[ ${searchsw} == "mastodon" ]]; then
 			while read -r hashtag_to_add; do
