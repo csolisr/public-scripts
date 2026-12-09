@@ -55,6 +55,7 @@ while [[ $# -gt 0 ]]; do
 		echo "-s [value] | --sleeptime [value]: Seconds between data requests. Decrease to make downloads faster, but your account may be temporarily blocked if you use a number too low."
 		echo "--personal_folder [value]: Personal folder where yt_dlp is hosted - specifically for Windows over Cygwin/WSL. Substitute this as required."
 		echo "--no_track: Whether to count the time used by the application's loops for statistical purposes."
+		echo "--no_download: To only process the existing files, without updating them online."
 		exit 0
 		;;
 	#Whether to override reading the loop file. Required if running individual channel fetches.
@@ -134,6 +135,11 @@ while [[ $# -gt 0 ]]; do
 	#Whether to count the time used by the application's loops for statistical purposes. (1=on by default, 0=off)
 	--no_track | --no-track)
 		track="0"
+		shift
+		;;
+	#Whether to download files, if on, or only process the local ones, if off. (1=on by default, 0=off)
+	--no_download | --no-download)
+		download="0"
 		shift
 		;;
 	#Any key-formatted arguments not understood cause an error
@@ -294,203 +300,205 @@ core_loop() {
 		url="https://www.youtube.com/playlist?list=WL"
 		full_url="${url}"
 	fi
-	if [[ ${channel} != "WL" ]]; then
-		#Channels need to manually check for each of videos, shorts, and streams. This does not apply for the Watch Later list.
-		section_urls=()
-		match_filters=""
-		if [[ ${channel} != "subscriptions" ]]; then
-			section_urls+=("${url}/videos")
-		else
-			section_urls+=("${url}")
-		fi
-		if [[ ${enable_shorts} -eq 1 ]]; then
-			section_urls+=("${url}/shorts")
-		else
-			match_filters="height>width"
-		fi
-		if [[ ${enable_livestreams} -eq 1 ]]; then
-			section_urls+=("${url}/livestreams")
-		else
+	if [[ ${download} -eq 1 ]]; then
+		if [[ ${channel} != "WL" ]]; then
+			#Channels need to manually check for each of videos, shorts, and streams. This does not apply for the Watch Later list.
+			section_urls=()
+			match_filters=""
+			if [[ ${channel} != "subscriptions" ]]; then
+				section_urls+=("${url}/videos")
+			else
+				section_urls+=("${url}")
+			fi
 			if [[ ${enable_shorts} -eq 1 ]]; then
-				match_filters="!is_live & !was_live"
+				section_urls+=("${url}/shorts")
 			else
-				match_filters="height>width & !is_live & !was_live"
+				match_filters="height>width"
 			fi
-		fi
-		for section_url in "${section_urls[@]}"; do
-			if [[ ${section_url} == "${url}/videos" ]]; then
-				full_url=$(curl -s "${url}" | tr -d "\n\r" 2>/dev/null | xmlstarlet fo -R -n -H 2>/dev/null | xmlstarlet sel -t -v "/html" -n 2>/dev/null | "${grep}" "/channel/UC" | sed -e "s/var .* = //g" -e "s/\};/\}/g" -e "s/channel\/UC/playlist\?list=UU/g" | jq -r ".metadata .channelMetadataRenderer .channelUrl" 2>/dev/null | "${grep}" -ve '^null$' | tail -n 1)
-				if [[ -z ${full_url} ]]; then
-					full_url="${url}"
+			if [[ ${enable_livestreams} -eq 1 ]]; then
+				section_urls+=("${url}/livestreams")
+			else
+				if [[ ${enable_shorts} -eq 1 ]]; then
+					match_filters="!is_live & !was_live"
+				else
+					match_filters="height>width & !is_live & !was_live"
 				fi
-			else
-				full_url="${section_url}"
 			fi
-			maxdownloads=10000
-			if [[ ${section_url} == "${url}/shorts" ]]; then
-				maxdownloads=200
-			fi
-			echo "${section_url} = ${full_url}"
-			#Test if section exists
-			test_raw=$(curl -s -L -I -m 30 -X HEAD "${full_url}")
-			test=$(echo "${test_raw}" | "${grep}" -e "HTTP.* 200")
-			if [[ -n ${test} ]]; then
-				if [[ ${channel} == "subscriptions" || -f ${cookies} ]]; then
-					#If available, you can use the cookies from your browser directly. Substitute
-					#	--cookies "${cookies}"
-					#for the below, substituting for your browser of choice:
-					#	--cookies-from-browser "firefox"
-					#In case this still fails, you can resort to a PO Token. Follow the instructions at
-					# https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
-					#and add a new variable with the contents of the PO Token in the form
-					#	potoken="INSERTYOURPOTOKENHERE"
-					#then substitute the "--extractor-args" line below with
-					#	--extractor-args "youtubetab:approximate_date,youtube:player-client=default,mweb;po_token=mweb.gvs+${potoken}" \
-					#including the backslash so the multiline command keeps working.
-					if [[ -n ${match_filters} ]]; then
-						"${ytdl}" "${full_url}" \
-							--cookies "${cookies}" \
-							--js-runtimes deno:"${deno}" \
-							--remote-components ejs:npm \
-							--skip-download --download-archive "${archive}" \
-							--no-write-playlist-metafiles \
-							--dateafter "${breaktime}" \
-							--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
-							--max-downloads "${maxdownloads}" \
-							--lazy-playlist --write-info-json \
-							--sleep-requests "${sleeptime}" \
-							--match-filters "${match_filters}" \
-							--parse-metadata "video::(?P<formats>)" \
-							--parse-metadata "video::(?P<thumbnails>)" \
-							--parse-metadata "video::(?P<subtitles>)" \
-							--parse-metadata "video::(?P<automatic_captions>)" \
-							--parse-metadata "video::(?P<chapters>)" \
-							--parse-metadata "video::(?P<heatmap>)" \
-							--parse-metadata "video::(?P<tags>)" \
-							--parse-metadata "video::(?P<categories>)"
-					else
-						"${ytdl}" "${full_url}" \
-							--cookies "${cookies}" \
-							--js-runtimes deno:"${deno}" \
-							--remote-components ejs:npm \
-							--skip-download --download-archive "${archive}" \
-							--no-write-playlist-metafiles \
-							--dateafter "${breaktime}" \
-							--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
-							--max-downloads "${maxdownloads}" \
-							--break-on-reject --lazy-playlist --write-info-json \
-							--sleep-requests "${sleeptime}" \
-							--parse-metadata "video::(?P<formats>)" \
-							--parse-metadata "video::(?P<thumbnails>)" \
-							--parse-metadata "video::(?P<subtitles>)" \
-							--parse-metadata "video::(?P<automatic_captions>)" \
-							--parse-metadata "video::(?P<chapters>)" \
-							--parse-metadata "video::(?P<heatmap>)" \
-							--parse-metadata "video::(?P<tags>)" \
-							--parse-metadata "video::(?P<categories>)"
+			for section_url in "${section_urls[@]}"; do
+				if [[ ${section_url} == "${url}/videos" ]]; then
+					full_url=$(curl -s "${url}" | tr -d "\n\r" 2>/dev/null | xmlstarlet fo -R -n -H 2>/dev/null | xmlstarlet sel -t -v "/html" -n 2>/dev/null | "${grep}" "/channel/UC" | sed -e "s/var .* = //g" -e "s/\};/\}/g" -e "s/channel\/UC/playlist\?list=UU/g" | jq -r ".metadata .channelMetadataRenderer .channelUrl" 2>/dev/null | "${grep}" -ve '^null$' | tail -n 1)
+					if [[ -z ${full_url} ]]; then
+						full_url="${url}"
 					fi
 				else
-					if [[ -n ${match_filters} ]]; then
-						"${ytdl}" "${full_url}" \
-							--js-runtimes deno:"${deno}" \
-							--remote-components ejs:npm \
-							--skip-download --download-archive "${archive}" \
-							--no-write-playlist-metafiles \
-							--dateafter "${breaktime}" \
-							--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
-							--max-downloads "${maxdownloads}" \
-							--lazy-playlist --write-info-json \
-							--sleep-requests "${sleeptime}" \
-							--match-filters "${match_filters}" \
-							--parse-metadata "video::(?P<formats>)" \
-							--parse-metadata "video::(?P<thumbnails>)" \
-							--parse-metadata "video::(?P<subtitles>)" \
-							--parse-metadata "video::(?P<automatic_captions>)" \
-							--parse-metadata "video::(?P<chapters>)" \
-							--parse-metadata "video::(?P<heatmap>)" \
-							--parse-metadata "video::(?P<tags>)" \
-							--parse-metadata "video::(?P<categories>)"
-					else
-						"${ytdl}" "${full_url}" \
-							--js-runtimes deno:"${deno}" \
-							--remote-components ejs:npm \
-							--skip-download --download-archive "${archive}" \
-							--no-write-playlist-metafiles \
-							--dateafter "${breaktime}" \
-							--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
-							--max-downloads "${maxdownloads}" \
-							--break-on-reject --lazy-playlist --write-info-json \
-							--sleep-requests "${sleeptime}" \
-							--parse-metadata "video::(?P<formats>)" \
-							--parse-metadata "video::(?P<thumbnails>)" \
-							--parse-metadata "video::(?P<subtitles>)" \
-							--parse-metadata "video::(?P<automatic_captions>)" \
-							--parse-metadata "video::(?P<chapters>)" \
-							--parse-metadata "video::(?P<heatmap>)" \
-							--parse-metadata "video::(?P<tags>)" \
-							--parse-metadata "video::(?P<categories>)"
-					fi
+					full_url="${section_url}"
 				fi
-			else
-				error_code=$(echo "${test_raw}" | "${grep}" -e "HTTP")
-				echo "Error: ${error_code}"
-			fi
-		done
-	else
-		match_filters=""
-		if [[ ${enable_shorts} -eq 0 ]]; then
-			match_filters="height>width"
-		fi
-		if [[ ${enable_livestreams} -eq 0 ]]; then
+				maxdownloads=10000
+				if [[ ${section_url} == "${url}/shorts" ]]; then
+					maxdownloads=200
+				fi
+				echo "${section_url} = ${full_url}"
+				#Test if section exists
+				test_raw=$(curl -s -L -I -m 30 -X HEAD "${full_url}")
+				test=$(echo "${test_raw}" | "${grep}" -e "HTTP.* 200")
+				if [[ -n ${test} ]]; then
+					if [[ ${channel} == "subscriptions" || -f ${cookies} ]]; then
+						#If available, you can use the cookies from your browser directly. Substitute
+						#	--cookies "${cookies}"
+						#for the below, substituting for your browser of choice:
+						#	--cookies-from-browser "firefox"
+						#In case this still fails, you can resort to a PO Token. Follow the instructions at
+						# https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
+						#and add a new variable with the contents of the PO Token in the form
+						#	potoken="INSERTYOURPOTOKENHERE"
+						#then substitute the "--extractor-args" line below with
+						#	--extractor-args "youtubetab:approximate_date,youtube:player-client=default,mweb;po_token=mweb.gvs+${potoken}" \
+						#including the backslash so the multiline command keeps working.
+						if [[ -n ${match_filters} ]]; then
+							"${ytdl}" "${full_url}" \
+								--cookies "${cookies}" \
+								--js-runtimes deno:"${deno}" \
+								--remote-components ejs:npm \
+								--skip-download --download-archive "${archive}" \
+								--no-write-playlist-metafiles \
+								--dateafter "${breaktime}" \
+								--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
+								--max-downloads "${maxdownloads}" \
+								--lazy-playlist --write-info-json \
+								--sleep-requests "${sleeptime}" \
+								--match-filters "${match_filters}" \
+								--parse-metadata "video::(?P<formats>)" \
+								--parse-metadata "video::(?P<thumbnails>)" \
+								--parse-metadata "video::(?P<subtitles>)" \
+								--parse-metadata "video::(?P<automatic_captions>)" \
+								--parse-metadata "video::(?P<chapters>)" \
+								--parse-metadata "video::(?P<heatmap>)" \
+								--parse-metadata "video::(?P<tags>)" \
+								--parse-metadata "video::(?P<categories>)"
+						else
+							"${ytdl}" "${full_url}" \
+								--cookies "${cookies}" \
+								--js-runtimes deno:"${deno}" \
+								--remote-components ejs:npm \
+								--skip-download --download-archive "${archive}" \
+								--no-write-playlist-metafiles \
+								--dateafter "${breaktime}" \
+								--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
+								--max-downloads "${maxdownloads}" \
+								--break-on-reject --lazy-playlist --write-info-json \
+								--sleep-requests "${sleeptime}" \
+								--parse-metadata "video::(?P<formats>)" \
+								--parse-metadata "video::(?P<thumbnails>)" \
+								--parse-metadata "video::(?P<subtitles>)" \
+								--parse-metadata "video::(?P<automatic_captions>)" \
+								--parse-metadata "video::(?P<chapters>)" \
+								--parse-metadata "video::(?P<heatmap>)" \
+								--parse-metadata "video::(?P<tags>)" \
+								--parse-metadata "video::(?P<categories>)"
+						fi
+					else
+						if [[ -n ${match_filters} ]]; then
+							"${ytdl}" "${full_url}" \
+								--js-runtimes deno:"${deno}" \
+								--remote-components ejs:npm \
+								--skip-download --download-archive "${archive}" \
+								--no-write-playlist-metafiles \
+								--dateafter "${breaktime}" \
+								--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
+								--max-downloads "${maxdownloads}" \
+								--lazy-playlist --write-info-json \
+								--sleep-requests "${sleeptime}" \
+								--match-filters "${match_filters}" \
+								--parse-metadata "video::(?P<formats>)" \
+								--parse-metadata "video::(?P<thumbnails>)" \
+								--parse-metadata "video::(?P<subtitles>)" \
+								--parse-metadata "video::(?P<automatic_captions>)" \
+								--parse-metadata "video::(?P<chapters>)" \
+								--parse-metadata "video::(?P<heatmap>)" \
+								--parse-metadata "video::(?P<tags>)" \
+								--parse-metadata "video::(?P<categories>)"
+						else
+							"${ytdl}" "${full_url}" \
+								--js-runtimes deno:"${deno}" \
+								--remote-components ejs:npm \
+								--skip-download --download-archive "${archive}" \
+								--no-write-playlist-metafiles \
+								--dateafter "${breaktime}" \
+								--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
+								--max-downloads "${maxdownloads}" \
+								--break-on-reject --lazy-playlist --write-info-json \
+								--sleep-requests "${sleeptime}" \
+								--parse-metadata "video::(?P<formats>)" \
+								--parse-metadata "video::(?P<thumbnails>)" \
+								--parse-metadata "video::(?P<subtitles>)" \
+								--parse-metadata "video::(?P<automatic_captions>)" \
+								--parse-metadata "video::(?P<chapters>)" \
+								--parse-metadata "video::(?P<heatmap>)" \
+								--parse-metadata "video::(?P<tags>)" \
+								--parse-metadata "video::(?P<categories>)"
+						fi
+					fi
+				else
+					error_code=$(echo "${test_raw}" | "${grep}" -e "HTTP")
+					echo "Error: ${error_code}"
+				fi
+			done
+		else
+			match_filters=""
 			if [[ ${enable_shorts} -eq 0 ]]; then
-				match_filters="height>width & !is_live & !was_live"
-			else
-				match_filters="!is_live & !was_live"
+				match_filters="height>width"
 			fi
-		fi
-		maxdownloads=10000
-		if [[ -f ${cookies} && ${channel} == "WL" ]]; then
-			if [[ -n ${match_filters} ]]; then
-				"${ytdl}" "${full_url}" \
-					--cookies "${cookies}" \
-					--js-runtimes deno:"${deno}" \
-					--remote-components ejs:npm \
-					--skip-download --download-archive "${archive}" \
-					--no-write-playlist-metafiles \
-					--dateafter "${breaktime}" \
-					--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
-					--max-downloads "${maxdownloads}" \
-					--lazy-playlist --write-info-json \
-					--sleep-requests "${sleeptime}" \
-					--match-filters "${match_filters}" \
-					--parse-metadata "video::(?P<formats>)" \
-					--parse-metadata "video::(?P<thumbnails>)" \
-					--parse-metadata "video::(?P<subtitles>)" \
-					--parse-metadata "video::(?P<automatic_captions>)" \
-					--parse-metadata "video::(?P<chapters>)" \
-					--parse-metadata "video::(?P<heatmap>)" \
-					--parse-metadata "video::(?P<tags>)" \
-					--parse-metadata "video::(?P<categories>)"
-			else
-				"${ytdl}" "${full_url}" \
-					--cookies "${cookies}" \
-					--js-runtimes deno:"${deno}" \
-					--remote-components ejs:npm \
-					--skip-download --download-archive "${archive}" \
-					--no-write-playlist-metafiles \
-					--dateafter "${breaktime}" \
-					--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
-					--max-downloads "${maxdownloads}" \
-					--break-on-reject --lazy-playlist --write-info-json \
-					--sleep-requests "${sleeptime}" \
-					--parse-metadata "video::(?P<formats>)" \
-					--parse-metadata "video::(?P<thumbnails>)" \
-					--parse-metadata "video::(?P<subtitles>)" \
-					--parse-metadata "video::(?P<automatic_captions>)" \
-					--parse-metadata "video::(?P<chapters>)" \
-					--parse-metadata "video::(?P<heatmap>)" \
-					--parse-metadata "video::(?P<tags>)" \
-					--parse-metadata "video::(?P<categories>)"
+			if [[ ${enable_livestreams} -eq 0 ]]; then
+				if [[ ${enable_shorts} -eq 0 ]]; then
+					match_filters="height>width & !is_live & !was_live"
+				else
+					match_filters="!is_live & !was_live"
+				fi
+			fi
+			maxdownloads=10000
+			if [[ -f ${cookies} && ${channel} == "WL" ]]; then
+				if [[ -n ${match_filters} ]]; then
+					"${ytdl}" "${full_url}" \
+						--cookies "${cookies}" \
+						--js-runtimes deno:"${deno}" \
+						--remote-components ejs:npm \
+						--skip-download --download-archive "${archive}" \
+						--no-write-playlist-metafiles \
+						--dateafter "${breaktime}" \
+						--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
+						--max-downloads "${maxdownloads}" \
+						--lazy-playlist --write-info-json \
+						--sleep-requests "${sleeptime}" \
+						--match-filters "${match_filters}" \
+						--parse-metadata "video::(?P<formats>)" \
+						--parse-metadata "video::(?P<thumbnails>)" \
+						--parse-metadata "video::(?P<subtitles>)" \
+						--parse-metadata "video::(?P<automatic_captions>)" \
+						--parse-metadata "video::(?P<chapters>)" \
+						--parse-metadata "video::(?P<heatmap>)" \
+						--parse-metadata "video::(?P<tags>)" \
+						--parse-metadata "video::(?P<categories>)"
+				else
+					"${ytdl}" "${full_url}" \
+						--cookies "${cookies}" \
+						--js-runtimes deno:"${deno}" \
+						--remote-components ejs:npm \
+						--skip-download --download-archive "${archive}" \
+						--no-write-playlist-metafiles \
+						--dateafter "${breaktime}" \
+						--extractor-args "youtubetab:approximate_date" "youtubetab:skip=webpage" "youtube:player_skip=webpage,configs,js" "youtube:max_comments=0" \
+						--max-downloads "${maxdownloads}" \
+						--break-on-reject --lazy-playlist --write-info-json \
+						--sleep-requests "${sleeptime}" \
+						--parse-metadata "video::(?P<formats>)" \
+						--parse-metadata "video::(?P<thumbnails>)" \
+						--parse-metadata "video::(?P<subtitles>)" \
+						--parse-metadata "video::(?P<automatic_captions>)" \
+						--parse-metadata "video::(?P<chapters>)" \
+						--parse-metadata "video::(?P<heatmap>)" \
+						--parse-metadata "video::(?P<tags>)" \
+						--parse-metadata "video::(?P<categories>)"
+				fi
 			fi
 		fi
 	fi
