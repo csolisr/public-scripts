@@ -86,7 +86,7 @@ s_webp_loop() {
 				ts=$(date +%s)
 				cwebp -mt -af -quiet "${s}" -o /tmp/"${s##.*\/}"_temp_"${ts}".webp #&>/dev/null
 				if [[ -f /tmp/"${s##.*\/}"_temp_"${ts}".webp ]]; then
-					size_new=$(stat -c%s /tmp/"${s##.*\/}"_temp_"${ts}".webp || echo "0")
+					size_new=$(stat -c%s /tmp/"${s##.*\/}"_temp_"${ts}".webp 2>/dev/null || echo "0")
 					size_original=$(stat -c%s "${s}" 2>/dev/null || echo "0")
 					if [[ -n ${size_original} && -n ${size_new} && ${size_original} -gt ${size_new} && ${size_new} -gt "0" ]]; then
 						size_diff=$((size_original - size_new))
@@ -124,7 +124,7 @@ t_avif_loop() {
 			ts=$(date +%s)
 			avifdec "${t}" /tmp/"${t##.*\/}"_temp_"${ts}".png && avifenc --codec aom -q 45 /tmp/"${t##.*\/}"_temp_"${ts}".png /tmp/"${t##.*\/}"_temp_"${ts}".avif
 			if [[ -f /tmp/"${t##.*\/}"_temp_"${ts}".avif ]]; then
-				size_new=$(stat -c%s /tmp/"${t##.*\/}"_temp_"${ts}".avif || echo "0")
+				size_new=$(stat -c%s /tmp/"${t##.*\/}"_temp_"${ts}".avif 2>/dev/null || echo "0")
 				size_original=$(stat -c%s "${t}" 2>/dev/null || echo "0")
 				if [[ -n ${size_original} && -n ${size_new} && ${size_original} -gt ${size_new} && ${size_new} -gt "0" ]]; then
 					size_diff=$((size_original - size_new))
