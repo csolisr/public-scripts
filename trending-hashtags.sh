@@ -110,7 +110,6 @@ fetch_hashtags() {
 		searchsite=$(echo "${searchlines}" | jq -r '.[0]')
 		searchsw=$(echo "${searchlines}" | jq -r '.[1]')
 		#did_add_hashtag=0
-		#TODO: Replace this code with the RSS API, which is generally less prone to being blocked.
 		#If this software uses the Mastodon API:
 		if [[ ${searchsw} == "mastodon" ]]; then
 			while read -r hashtag_to_add; do
@@ -238,7 +237,8 @@ fetch_hashtag() {
 					#did_add_url=1
 					#fi
 				fi
-			done < <(curl -s -S --no-progress-meter -L -H "User-Agent: ${useragent}" "https://${searchsite}/api/v1/timelines/tag/${hashtag_to_add}?local=false&limit=${post_limit}" 2>/dev/null | jq -r '.[].uri' 2>/dev/null)
+			done < <(curl -s -S --no-progress-meter -L -H "User-Agent: ${useragent}" "https://${searchsite}/tags/${hashtag_to_add}.rss?local=false&limit=${post_limit}" 2>/dev/null | xmlstarlet sel -t -v '/rss/channel/item/link' 2>/dev/null)
+			#done < <(curl -s -S --no-progress-meter -L -H "User-Agent: ${useragent}" "https://${searchsite}/api/v1/timelines/tag/${hashtag_to_add}?local=false&limit=${post_limit}" 2>/dev/null | jq -r '.[].uri' 2>/dev/null)
 		fi
 		#If no URLs are found, fall back to the Misskey API
 		#if [[ ${did_add_url} -eq 0 ]]; then
