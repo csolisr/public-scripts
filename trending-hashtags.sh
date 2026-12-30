@@ -84,7 +84,7 @@ fetch_blocks() {
 			grep -v -F -e "${override}" -- "${block_file}" >"${block_file}.tmp" && mv "${block_file}.tmp" "${block_file}"
 		done
 		for block_override in "${block_overrides[@]}"; do
-			echo "${block_override}" >"${block_file}"
+			echo "${block_override}" >>"${block_file}"
 		done
 	fi
 	#Print amount of blocked URLs
